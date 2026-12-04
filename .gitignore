@@ -1,0 +1,10 @@
+# Secretos y entorno
+.env
+.venv/
+
+# Datos locales generados en ejecución (usuarios, historial, logs)
+data/
+
+# Python
+__pycache__/
+*.pyc
