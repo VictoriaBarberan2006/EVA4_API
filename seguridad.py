@@ -1,96 +1,82 @@
-"""Hash de contraseñas y validación de entradas del usuario."""
+"""Seguridad: contraseñas con hash y validación de lo que escribe el usuario.
+
+Las funciones validar_* devuelven el dato limpio, o lanzan ValueError con un mensaje
+que se puede mostrar al usuario.
+"""
 import hashlib
 import hmac
+import math
 import os
-import re
-import unicodedata
-from decimal import Decimal, InvalidOperation
 
-ALGORITMO = "pbkdf2_sha256"
-ITERACIONES = 600_000
-
-RE_USUARIO = re.compile(r"^[A-Za-z0-9_.-]{3,30}$")
-RE_MONEDA = re.compile(r"^[A-Z]{3}$")
-# Letras Unicode separadas por un espacio, guion, apóstrofe o punto (sin dígitos ni símbolos).
-RE_CIUDAD = re.compile(r"^[^\W\d_]+(?:[ '.\-]{1,2}[^\W\d_]+)*$")
-
-MONTO_MAXIMO = Decimal("1000000000000")
+ITERACIONES = 600_000  # más vueltas = más lento para un atacante que pruebe contraseñas
 
 
-class ValidacionError(ValueError):
-    """Entrada de usuario inválida; el mensaje es seguro de mostrar."""
+# ---------- Contraseñas ----------
 
+def crear_hash(password):
+    """Convierte la contraseña en un texto irreversible: 'sal$hash'.
 
-# --- Contraseñas -----------------------------------------------------------
-
-def hash_password(password: str) -> str:
-    """PBKDF2-HMAC-SHA256 con sal aleatoria. Formato: algoritmo$iteraciones$sal$hash."""
+    La sal es un valor aleatorio distinto para cada usuario; así, dos usuarios con la
+    misma contraseña tienen hashes diferentes.
+    """
     sal = os.urandom(16)
-    derivado = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), sal, ITERACIONES)
-    return f"{ALGORITMO}${ITERACIONES}${sal.hex()}${derivado.hex()}"
+    hash_bytes = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), sal, ITERACIONES)
+    return sal.hex() + "$" + hash_bytes.hex()
 
 
-def verificar_password(password: str, almacenado: str) -> bool:
+def verificar_password(password, guardado):
+    """Devuelve True si la contraseña coincide con el hash guardado."""
     try:
-        algoritmo, iteraciones, sal_hex, hash_hex = almacenado.split("$")
-        if algoritmo != ALGORITMO:
-            return False
-        derivado = hashlib.pbkdf2_hmac(
-            "sha256", password.encode("utf-8"), bytes.fromhex(sal_hex), int(iteraciones)
-        )
-        return hmac.compare_digest(derivado, bytes.fromhex(hash_hex))
-    except (ValueError, AttributeError):
-        return False
+        sal_hex, hash_hex = guardado.split("$")
+        sal = bytes.fromhex(sal_hex)
+        hash_bytes = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), sal, ITERACIONES)
+        # compare_digest compara en tiempo constante (evita ataques por tiempo de respuesta)
+        return hmac.compare_digest(hash_bytes.hex(), hash_hex)
+    except ValueError:
+        return False  # el hash guardado está dañado
 
 
-# Hash de relleno: se verifica cuando el usuario no existe para que el tiempo de
-# respuesta no revele qué usuarios están registrados.
-HASH_RELLENO = hash_password("relleno-no-valido")
+# ---------- Validación de entradas ----------
 
-
-# --- Validación de entradas ------------------------------------------------
-
-def validar_usuario(texto: str) -> str:
-    usuario = (texto or "").strip()
-    if not RE_USUARIO.fullmatch(usuario):
-        raise ValidacionError(
-            "El usuario debe tener 3 a 30 caracteres: letras, números, '.', '_' o '-'."
-        )
+def validar_usuario(texto):
+    usuario = texto.strip()
+    # Se aceptan letras, números y los símbolos . _ -
+    sin_simbolos = usuario.replace(".", "").replace("_", "").replace("-", "")
+    if not (3 <= len(usuario) <= 30) or not sin_simbolos.isalnum() or not sin_simbolos.isascii():
+        raise ValueError("Usuario inválido: 3 a 30 caracteres (letras, números, '.', '_' o '-').")
     return usuario
 
 
-def validar_password_nueva(password: str) -> str:
-    if not password or not (8 <= len(password) <= 128):
-        raise ValidacionError("La contraseña debe tener entre 8 y 128 caracteres.")
-    if not (any(c.isalpha() for c in password) and any(c.isdigit() for c in password)):
-        raise ValidacionError("La contraseña debe incluir al menos una letra y un número.")
+def validar_password(password):
+    if not (8 <= len(password) <= 128):
+        raise ValueError("La contraseña debe tener entre 8 y 128 caracteres.")
+    tiene_letra = any(c.isalpha() for c in password)
+    tiene_numero = any(c.isdigit() for c in password)
+    if not (tiene_letra and tiene_numero):
+        raise ValueError("La contraseña debe incluir al menos una letra y un número.")
     return password
 
 
-def validar_ciudad(texto: str) -> str:
-    ciudad = unicodedata.normalize("NFC", " ".join((texto or "").split()))
-    if not (2 <= len(ciudad) <= 60) or not RE_CIUDAD.fullmatch(ciudad):
-        raise ValidacionError(
-            "Ciudad inválida: use solo letras (2 a 60 caracteres), sin números ni símbolos."
-        )
+def validar_ciudad(texto):
+    ciudad = " ".join(texto.split())  # quita espacios repetidos
+    solo_letras = ciudad.replace(" ", "").replace("-", "").replace("'", "").replace(".", "")
+    if not (2 <= len(ciudad) <= 60) or not solo_letras.isalpha():
+        raise ValueError("Ciudad inválida: use solo letras (2 a 60 caracteres).")
     return ciudad
 
 
-def validar_moneda(texto: str) -> str:
-    codigo = (texto or "").strip().upper()
-    if not RE_MONEDA.fullmatch(codigo):
-        raise ValidacionError("Código de moneda inválido: use 3 letras (ej.: USD, CLP, EUR).")
+def validar_moneda(texto):
+    codigo = texto.strip().upper()
+    if len(codigo) != 3 or not codigo.isalpha() or not codigo.isascii():
+        raise ValueError("Moneda inválida: use un código de 3 letras (ej.: USD, EUR).")
     return codigo
 
 
-def validar_monto(texto: str) -> Decimal:
-    limpio = (texto or "").strip().replace(" ", "")
-    if "," in limpio and "." not in limpio:
-        limpio = limpio.replace(",", ".")
+def validar_monto(texto):
     try:
-        monto = Decimal(limpio)
-    except InvalidOperation:
-        raise ValidacionError("Monto inválido: ingrese un número (ej.: 1500000 o 2500.50).") from None
-    if not monto.is_finite() or monto <= 0 or monto > MONTO_MAXIMO:
-        raise ValidacionError("El monto debe ser un número positivo y razonable.")
+        monto = float(texto.strip().replace(",", "."))  # acepta 2500,50 y 2500.50
+    except ValueError:
+        raise ValueError("Monto inválido: ingrese un número (ej.: 1500 o 2500.50).") from None
+    if not math.isfinite(monto) or monto <= 0 or monto > 1_000_000_000_000:
+        raise ValueError("El monto debe ser un número positivo y razonable.")
     return monto

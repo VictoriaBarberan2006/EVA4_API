@@ -1,211 +1,205 @@
-"""EcoTech Solutions - consulta de clima y tipo de cambio (Unidad 3, ES3)."""
+"""EcoTech Solutions: consulta de clima y tipo de cambio (Unidad 3, ES3).
+
+Para ejecutar:  python main.py
+"""
 import getpass
-import logging
-import re
-import sys
-from decimal import Decimal
 
-import auth
-import config
-import negocio
+import base_datos
 import seguridad
-from api_clients import ClienteClima, ClienteMoneda, ServicioExternoError
-from db import Repositorio, UsuarioExistenteError
+import servicios
 
-log = logging.getLogger("ecotech")
-
-
-class _OcultarClaves(logging.Filter):
-    """Última barrera: si una clave llegara a un mensaje de log, se reemplaza por ***."""
-
-    _patron = re.compile(r"(?i)(key|apikey)=[^&\s]+")
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        record.msg = self._patron.sub(r"\1=***", record.getMessage())
-        record.args = ()
-        return True
+MAX_INTENTOS = 3  # intentos de login permitidos
 
 
-def configurar_logging() -> None:
-    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    handler = logging.FileHandler(config.LOG_PATH, encoding="utf-8")
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
-    handler.addFilter(_OcultarClaves())
-    logging.basicConfig(level=logging.INFO, handlers=[handler])
-    # urllib3 registra la URL completa (con la clave) al reintentar: se silencia.
-    logging.getLogger("urllib3").setLevel(logging.ERROR)
-
-
-def pedir(texto: str, validador):
-    """Pide un dato hasta que sea válido; Enter vacío cancela y devuelve None."""
+def pedir_dato(mensaje, validar):
+    """Pregunta hasta que el dato sea válido. Si el usuario solo presiona Enter, cancela (None)."""
     while True:
-        entrada = input(f"{texto} (Enter para cancelar): ")
-        if not entrada.strip():
+        texto = input(mensaje + " (Enter para cancelar): ")
+        if texto.strip() == "":
             return None
         try:
-            return validador(entrada)
-        except seguridad.ValidacionError as exc:
-            print(f"  [X] {exc}")
+            return validar(texto)
+        except ValueError as error:
+            print("  [X]", error)
 
 
-# --- Autenticación ---------------------------------------------------------
+# ---------- Cuentas e inicio de sesión ----------
 
-def crear_cuenta(repo: Repositorio) -> str | None:
-    usuario = pedir("Nuevo usuario", seguridad.validar_usuario)
+def crear_cuenta():
+    """Crea un usuario nuevo. Devuelve su nombre, o None si se canceló."""
+    usuario = pedir_dato("Nuevo usuario", seguridad.validar_usuario)
     if usuario is None:
         return None
-    for _ in range(3):
-        password = getpass.getpass("Contraseña: ")
+    if base_datos.obtener_hash(usuario) is not None:
+        print("  [X] Ese usuario ya existe.")
+        return None
+
+    while True:
+        password = getpass.getpass("Contraseña (Enter para cancelar): ")  # getpass no muestra lo escrito
+        if password == "":
+            return None
         try:
-            seguridad.validar_password_nueva(password)
-        except seguridad.ValidacionError as exc:
-            print(f"  [X] {exc}")
+            seguridad.validar_password(password)
+        except ValueError as error:
+            print("  [X]", error)
             continue
         if getpass.getpass("Repita la contraseña: ") != password:
             print("  [X] Las contraseñas no coinciden.")
             continue
-        try:
-            auth.registrar_usuario(repo, usuario, password)
-        except UsuarioExistenteError as exc:
-            print(f"  [X] {exc}")
-            return None
-        print("  [OK] Usuario creado.")
-        return usuario
-    return None
+        break
+
+    base_datos.guardar_usuario(usuario, seguridad.crear_hash(password))  # se guarda el hash, no la contraseña
+    print("  [OK] Usuario creado.")
+    return usuario
 
 
-def iniciar_sesion(repo: Repositorio) -> str | None:
-    if not repo.hay_usuarios():
+def iniciar_sesion():
+    """Devuelve el nombre del usuario autenticado, o None si no logró entrar."""
+    if not base_datos.hay_usuarios():
         print("Primer uso: cree la cuenta del administrador.")
-        usuario = crear_cuenta(repo)
-        if usuario is None:
-            return None
-        log.info("Primer usuario creado: %s", usuario)
-        return usuario
+        return crear_cuenta()
 
-    for intento in range(1, config.MAX_INTENTOS_LOGIN + 1):
+    for _ in range(MAX_INTENTOS):
         usuario = input("Usuario: ").strip()
         password = getpass.getpass("Contraseña: ")
-        if auth.verificar_credenciales(repo, usuario, password):
-            log.info("Inicio de sesión correcto: %s", usuario)
+        hash_guardado = base_datos.obtener_hash(usuario)
+        if hash_guardado is not None and seguridad.verificar_password(password, hash_guardado):
             return usuario
-        log.warning("Inicio de sesión fallido (intento %s)", intento)
+        # El mensaje es el mismo si falla el usuario o la contraseña (no da pistas)
         print("  [X] Credenciales inválidas.")
+
     print("Demasiados intentos fallidos. Cerrando.")
     return None
 
 
-# --- Funcionalidades -------------------------------------------------------
+# ---------- Funcionalidades ----------
 
-def consultar_clima(repo: Repositorio, usuario: str) -> None:
-    ciudad = pedir("Ciudad del proyecto", seguridad.validar_ciudad)
+def obtener_alertas(clima):
+    """Devuelve una lista de advertencias para trabajar al aire libre."""
+    alertas = []
+    if clima["lluvia"] >= 2.5:
+        alertas.append("Lluvia: considere reprogramar trabajos al aire libre.")
+    if clima["temperatura"] >= 35:
+        alertas.append("Calor extremo: pausas e hidratación obligatorias.")
+    if clima["temperatura"] <= 3:
+        alertas.append("Frío intenso: riesgo de heladas.")
+    if clima["viento"] >= 40:
+        alertas.append("Viento fuerte: evite trabajos en altura.")
+    if clima["humedad"] >= 90:
+        alertas.append("Humedad muy alta: proteja los equipos.")
+    return alertas
+
+
+def mostrar_clima(usuario):
+    ciudad = pedir_dato("Ciudad del proyecto", seguridad.validar_ciudad)
     if ciudad is None:
         return
-    clima = ClienteClima().clima_actual(ciudad)
-    print(f"\n  {clima['ciudad']}, {clima['region']}, {clima['pais']}  ({clima['hora_local']})")
+    clima = servicios.obtener_clima(ciudad)
+    alertas = obtener_alertas(clima)
+
+    print(f"\n  {clima['ciudad']}, {clima['pais']} ({clima['hora_local']})")
     print(f"  Estado:      {clima['estado']}")
-    print(f"  Temperatura: {clima['temperatura_c']} °C (sensación {clima['sensacion_c']} °C)")
-    print(f"  Humedad:     {clima['humedad']:.0f} %")
-    print(f"  Viento:      {clima['viento_kph']} km/h | Precipitación: {clima['precipitacion_mm']} mm")
-    alertas = negocio.evaluar_condiciones(clima)
-    print("  Condiciones favorables para operar." if not alertas else "  Alertas:")
-    for alerta in alertas:
-        print(f"   - {alerta}")
-    repo.registrar_consulta(usuario, "clima", {**clima, "alertas": alertas})
+    print(f"  Temperatura: {clima['temperatura']} °C")
+    print(f"  Humedad:     {clima['humedad']} %")
+    print(f"  Viento:      {clima['viento']} km/h")
+    print(f"  Lluvia:      {clima['lluvia']} mm")
+    if alertas:
+        print("  Alertas:")
+        for alerta in alertas:
+            print("   -", alerta)
+    else:
+        print("  Condiciones favorables para operar.")
+
+    clima["alertas"] = alertas
+    base_datos.guardar_consulta(usuario, "clima", clima)
 
 
-def consultar_tipo_cambio(repo: Repositorio, usuario: str) -> None:
-    base = pedir("Moneda base (ej.: USD)", seguridad.validar_moneda)
+def mostrar_tipo_cambio(usuario):
+    base = pedir_dato("Moneda base (ej.: USD)", seguridad.validar_moneda)
     if base is None:
         return
-    destino = pedir("Moneda destino (ej.: EUR)", seguridad.validar_moneda)
+    destino = pedir_dato("Moneda destino (ej.: EUR)", seguridad.validar_moneda)
     if destino is None:
         return
-    tasa = ClienteMoneda().tipos_de_cambio(base, [destino])[destino]
+    tasa = servicios.obtener_tipo_cambio(base, destino)
+
     print(f"\n  1 {base} = {tasa} {destino}")
-    repo.registrar_consulta(usuario, "tipo_cambio", {"base": base, "destino": destino, "tasa": tasa})
+    base_datos.guardar_consulta(usuario, "tipo_cambio", {"base": base, "destino": destino, "tasa": tasa})
 
 
-def calcular_pago(repo: Repositorio, usuario: str) -> None:
-    monto = pedir("Monto a pagar", seguridad.validar_monto)
+def calcular_pago(usuario):
+    monto = pedir_dato("Monto a pagar", seguridad.validar_monto)
     if monto is None:
         return
-    origen = pedir("Moneda del monto (ej.: EUR)", seguridad.validar_moneda)
+    origen = pedir_dato("Moneda del monto (ej.: EUR)", seguridad.validar_moneda)
     if origen is None:
         return
-    destino = pedir("Moneda de pago en el país del proyecto (ej.: USD)", seguridad.validar_moneda)
+    destino = pedir_dato("Moneda de pago en el país del proyecto (ej.: USD)", seguridad.validar_moneda)
     if destino is None:
         return
-    tasa = ClienteMoneda().tipos_de_cambio(origen, [destino])[destino]
-    total = negocio.calcular_pago(monto, tasa)
+    tasa = servicios.obtener_tipo_cambio(origen, destino)
+    total = round(monto * tasa, 2)
+
     print(f"\n  {monto} {origen} x {tasa} = {total} {destino}")
-    repo.registrar_consulta(
-        usuario,
-        "pago",
+    base_datos.guardar_consulta(
+        usuario, "pago",
         {"monto": monto, "origen": origen, "destino": destino, "tasa": tasa, "total": total},
     )
 
 
-def ver_historial(repo: Repositorio, usuario: str) -> None:
-    consultas = repo.ultimas_consultas(usuario)
+def ver_historial(usuario):
+    consultas = base_datos.ultimas_consultas(usuario)
     if not consultas:
         print("\n  Aún no hay consultas guardadas.")
-    for c in consultas:
-        print(f"  {c['fecha']}  [{c['tipo']}]  {c['detalle']}")
+    for fecha, tipo, detalle in consultas:
+        print(f"  {fecha}  [{tipo}]  {detalle}")
 
 
-def nuevo_usuario(repo: Repositorio, usuario: str) -> None:
-    crear_cuenta(repo)
+# ---------- Programa principal ----------
+
+def mostrar_menu(usuario):
+    print(f"\n=== EcoTech Solutions | sesión: {usuario} ===")
+    print("1. Consultar clima de un proyecto")
+    print("2. Consultar tipo de cambio")
+    print("3. Calcular pago internacional")
+    print("4. Ver historial de consultas")
+    print("5. Crear otro usuario")
+    print("0. Salir")
 
 
-OPCIONES = {
-    "1": ("Consultar clima de un proyecto", consultar_clima),
-    "2": ("Consultar tipo de cambio", consultar_tipo_cambio),
-    "3": ("Calcular pago internacional", calcular_pago),
-    "4": ("Ver historial de consultas", ver_historial),
-    "5": ("Crear usuario", nuevo_usuario),
-}
-
-
-def menu(repo: Repositorio, usuario: str) -> None:
-    while True:
-        print(f"\n=== EcoTech Solutions | sesión: {usuario} ===")
-        for clave, (texto, _) in OPCIONES.items():
-            print(f"{clave}. {texto}")
-        print("0. Salir")
-        opcion = input("Opción: ").strip()
-        if opcion == "0":
-            return
-        if opcion not in OPCIONES:
-            print("  [X] Opción inválida.")
-            continue
-        try:
-            OPCIONES[opcion][1](repo, usuario)
-        except ServicioExternoError as exc:
-            print(f"  [X] {exc}")
-        except config.ConfigError as exc:
-            print(f"  [X] {exc}")
-        except Exception as exc:  # El menú nunca debe caerse; al log va solo el tipo (sin traceback).
-            log.error("Error inesperado en la opción %s: %s", opcion, type(exc).__name__)
-            print("  [X] Ocurrió un error inesperado. Intente nuevamente.")
-
-
-def main() -> int:
-    # Consolas Windows (cp1252/cp850): nunca fallar por un carácter no imprimible.
-    for flujo in (sys.stdout, sys.stderr):
-        if hasattr(flujo, "reconfigure"):
-            flujo.reconfigure(errors="replace")
-    configurar_logging()
-    repo = Repositorio()
+def main():
+    base_datos.crear_tablas()
     try:
-        usuario = iniciar_sesion(repo)
+        usuario = iniciar_sesion()
         if usuario is None:
-            return 1
-        menu(repo, usuario)
+            return
+
+        while True:
+            mostrar_menu(usuario)
+            opcion = input("Opción: ").strip()
+            if opcion == "0":
+                break
+            try:
+                if opcion == "1":
+                    mostrar_clima(usuario)
+                elif opcion == "2":
+                    mostrar_tipo_cambio(usuario)
+                elif opcion == "3":
+                    calcular_pago(usuario)
+                elif opcion == "4":
+                    ver_historial(usuario)
+                elif opcion == "5":
+                    crear_cuenta()
+                else:
+                    print("  [X] Opción inválida.")
+            except servicios.ErrorServicio as error:
+                print("  [X]", error)  # el mensaje ya es seguro para el usuario
+            except Exception:
+                # Última red de seguridad: el programa no se cae ni muestra detalles internos
+                print("  [X] Ocurrió un error inesperado. Intente nuevamente.")
     except (KeyboardInterrupt, EOFError):
         print("\nSesión finalizada.")
-    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

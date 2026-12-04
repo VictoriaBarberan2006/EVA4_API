@@ -23,16 +23,13 @@ hash PBKDF2 con sal). Después, cada ejecución exige iniciar sesión.
 
 ## Estructura
 
-| Archivo | Responsabilidad |
+| Archivo | Qué hace |
 |---|---|
-| `main.py` | Menú, login interactivo, logging |
-| `api_clients.py` | Clientes `requests` de WeatherAPI y FreeCurrencyAPI + manejo de errores HTTP |
-| `seguridad.py` | Hash de contraseñas y validación de ciudad, moneda, monto y usuario |
-| `auth.py` | Registro y verificación de credenciales |
-| `db.py` | SQLite: usuarios e historial de consultas (consultas parametrizadas) |
-| `negocio.py` | Alertas climáticas operativas y cálculo de pagos |
-| `config.py` | Lectura de variables desde `.env` |
-| `tests/` | Pruebas unitarias (sin red, con respuestas simuladas) |
+| `main.py` | Menú, inicio de sesión y las 4 funcionalidades |
+| `servicios.py` | Consulta WeatherAPI y FreeCurrencyAPI con `requests` y controla los errores |
+| `seguridad.py` | Hash de contraseñas y validación de lo que escribe el usuario |
+| `base_datos.py` | SQLite: usuarios e historial de consultas |
+| `tests/` | Pruebas unitarias (no usan Internet) |
 | `DOCUMENTACION_IA.md` | Paso 4: revisión crítica del código asistido por IA |
 
 ## Pruebas
@@ -43,6 +40,6 @@ python -m unittest discover -s tests -t . -v
 
 ## Datos sensibles
 
-- Claves de API → solo en `.env` (ignorado por git; `.env.example` es la plantilla).
-- Contraseñas → nunca en texto plano; solo hash + sal en `data/ecotech.db` (ignorado por git).
-- Mensajes de error y logs → sin claves, URLs ni trazas internas.
+- Claves de API: solo en `.env` (ignorado por git; `.env.example` es la plantilla).
+- Contraseñas: nunca en texto plano; solo hash con sal en `data/ecotech.db` (ignorado por git).
+- Mensajes de error: no muestran claves, URLs ni detalles internos.
