@@ -118,7 +118,7 @@ def consultar_tipo_cambio(repo: Repositorio, usuario: str) -> None:
     base = pedir("Moneda base (ej.: USD)", seguridad.validar_moneda)
     if base is None:
         return
-    destino = pedir("Moneda destino (ej.: CLP)", seguridad.validar_moneda)
+    destino = pedir("Moneda destino (ej.: EUR)", seguridad.validar_moneda)
     if destino is None:
         return
     tasa = ClienteMoneda().tipos_de_cambio(base, [destino])[destino]
@@ -130,7 +130,7 @@ def calcular_pago(repo: Repositorio, usuario: str) -> None:
     monto = pedir("Monto a pagar", seguridad.validar_monto)
     if monto is None:
         return
-    origen = pedir("Moneda del monto (ej.: CLP)", seguridad.validar_moneda)
+    origen = pedir("Moneda del monto (ej.: EUR)", seguridad.validar_moneda)
     if origen is None:
         return
     destino = pedir("Moneda de pago en el país del proyecto (ej.: USD)", seguridad.validar_moneda)

@@ -13,6 +13,9 @@ copy .env.example .env      # luego edite .env con sus claves reales
 python main.py
 ```
 
+> **Limitación de FreeCurrencyAPI (plan gratuito):** solo admite 33 monedas (USD, EUR, GBP, BRL, MXN,
+> JPY, etc.). **CLP no está soportada**; el programa lo informa con un mensaje claro.
+
 Claves gratuitas: <https://www.weatherapi.com/> y <https://freecurrencyapi.com/>.
 
 Primer uso: el programa pide crear la cuenta del administrador (la contraseña se guarda solo como

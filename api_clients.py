@@ -24,7 +24,8 @@ MENSAJES_HTTP = {
     401: "El servicio rechazó la clave de acceso. Revise la configuración (.env).",
     403: "El acceso al servicio fue denegado (plan o cuota de la clave de API).",
     404: "El recurso solicitado no existe en el servicio.",
-    422: "Los datos enviados no son válidos para el servicio (¿moneda no soportada?).",
+    422: "Los datos enviados no son válidos: la moneda no está soportada por el servicio "
+         "(el plan gratuito de FreeCurrencyAPI no incluye, por ejemplo, CLP).",
     429: "Se superó el límite de consultas del servicio. Espere antes de reintentar.",
 }
 
