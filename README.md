@@ -3,6 +3,9 @@
 Script en Python (consola) que consume **WeatherAPI** (clima) y **FreeCurrencyAPI** (tipo de cambio),
 con autenticación local, validación de entradas, manejo de errores y persistencia en SQLite.
 
+Para la Unidad 4, la aplicación existente se integra en una interfaz gráfica Flet sin
+añadir funciones fuera del alcance previo.
+
 ## Puesta en marcha (Windows / PowerShell)
 
 ```powershell
@@ -37,6 +40,8 @@ hash PBKDF2 con sal). Después, cada ejecución exige iniciar sesión.
 | `base_datos.py` | SQLite: usuarios e historial de consultas |
 | `tests/` | Pruebas unitarias (no usan Internet) |
 | `DOCUMENTACION_IA.md` | Paso 4: revisión crítica del código asistido por IA |
+| `INFORME_TECNICO.md` | Consolidación técnica, trazabilidad y modelos |
+| `evidencias_ia/` | Prompts, respuestas y decisiones técnicas de IA |
 
 ## Pruebas
 

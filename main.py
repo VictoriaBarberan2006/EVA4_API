@@ -234,6 +234,13 @@ def main_gui(page):
         snack.open = True
         page.update()
 
+    def mensaje_operacion(error=None):
+        if error is None:
+            return "Ocurrió un error inesperado. Intente nuevamente."
+        if isinstance(error, (ValueError, servicios.ErrorServicio)):
+            return str(error)
+        return "Ocurrió un error inesperado. Intente nuevamente."
+
     def mostrar_login():
         usuario = ft.TextField(label="Usuario", prefix_icon=ft.Icons.PERSON, autofocus=True)
         password = ft.TextField(
@@ -244,13 +251,21 @@ def main_gui(page):
         )
         estado = ft.Text("", color=ft.Colors.RED_700)
         primer_uso = not base_datos.hay_usuarios()
+        intentos = {"cantidad": 0}
 
         def iniciar(e):
             estado.value = ""
+            if intentos["cantidad"] >= MAX_INTENTOS:
+                estado.value = "Demasiados intentos fallidos."
+                page.update()
+                return
             nombre = usuario.value.strip()
             hash_guardado = base_datos.obtener_hash(nombre)
             if hash_guardado is None or not seguridad.verificar_password(password.value, hash_guardado):
+                intentos["cantidad"] += 1
                 estado.value = "Usuario o contraseña incorrectos."
+                if intentos["cantidad"] >= MAX_INTENTOS:
+                    estado.value = "Demasiados intentos fallidos."
                 page.update()
                 return
             sesion["usuario"] = nombre
@@ -470,10 +485,17 @@ def main_gui(page):
                         ),
                     )
                 )
-            except (ValueError, servicios.ErrorServicio, Exception) as error:
+            except (ValueError, servicios.ErrorServicio) as error:
                 resultado.controls.append(
                     tarjeta_resultado("No se pudo obtener el clima",
-                                      ft.Text(str(error), color=ft.Colors.RED_700))
+                                      ft.Text(mensaje_operacion(error), color=ft.Colors.RED_700))
+                )
+            except Exception:
+                resultado.controls.append(
+                    tarjeta_resultado(
+                        "No se pudo obtener el clima",
+                        ft.Text(mensaje_operacion(), color=ft.Colors.RED_700),
+                    )
                 )
             finally:
                 progreso.visible = False
@@ -515,9 +537,19 @@ def main_gui(page):
                                 weight=ft.FontWeight.BOLD, color=colores["verde"]),
                     )
                 )
-            except (ValueError, servicios.ErrorServicio, Exception) as error:
+            except (ValueError, servicios.ErrorServicio) as error:
                 resultado.controls.append(
-                    tarjeta_resultado("No se pudo consultar", ft.Text(str(error), color=ft.Colors.RED_700))
+                    tarjeta_resultado(
+                        "No se pudo consultar",
+                        ft.Text(mensaje_operacion(error), color=ft.Colors.RED_700),
+                    )
+                )
+            except Exception:
+                resultado.controls.append(
+                    tarjeta_resultado(
+                        "No se pudo consultar",
+                        ft.Text(mensaje_operacion(), color=ft.Colors.RED_700),
+                    )
                 )
             page.update()
 
@@ -564,9 +596,19 @@ def main_gui(page):
                         ]),
                     )
                 )
-            except (ValueError, servicios.ErrorServicio, Exception) as error:
+            except (ValueError, servicios.ErrorServicio) as error:
                 resultado.controls.append(
-                    tarjeta_resultado("No se pudo calcular", ft.Text(str(error), color=ft.Colors.RED_700))
+                    tarjeta_resultado(
+                        "No se pudo calcular",
+                        ft.Text(mensaje_operacion(error), color=ft.Colors.RED_700),
+                    )
+                )
+            except Exception:
+                resultado.controls.append(
+                    tarjeta_resultado(
+                        "No se pudo calcular",
+                        ft.Text(mensaje_operacion(), color=ft.Colors.RED_700),
+                    )
                 )
             page.update()
 
