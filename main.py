@@ -3,6 +3,7 @@
 Para ejecutar:  python main.py
 """
 import getpass
+import sys
 
 import base_datos
 import seguridad
@@ -201,5 +202,502 @@ def main():
         print("\nSesión finalizada.")
 
 
+def main_gui(page):
+    """Interfaz gráfica de escritorio basada en Flet."""
+    import flet as ft
+
+    page.title = "EcoTech Solutions"
+    page.theme_mode = ft.ThemeMode.LIGHT
+    page.padding = 0
+    page.window.width = 1100
+    page.window.height = 760
+    page.window.min_width = 760
+    page.window.min_height = 600
+
+    base_datos.crear_tablas()
+    sesion = {"usuario": None}
+
+    colores = {
+        "verde": ft.Colors.GREEN_700,
+        "verde_claro": ft.Colors.GREEN_50,
+        "azul": ft.Colors.BLUE_700,
+        "gris": ft.Colors.BLUE_GREY_700,
+        "fondo": ft.Colors.GREY_100,
+    }
+
+    def mensaje(texto, correcto=True):
+        snack = ft.SnackBar(
+            content=ft.Text(texto),
+            bgcolor=ft.Colors.GREEN_700 if correcto else ft.Colors.RED_700,
+        )
+        page.overlay.append(snack)
+        snack.open = True
+        page.update()
+
+    def mostrar_login():
+        usuario = ft.TextField(label="Usuario", prefix_icon=ft.Icons.PERSON, autofocus=True)
+        password = ft.TextField(
+            label="Contraseña",
+            password=True,
+            can_reveal_password=True,
+            prefix_icon=ft.Icons.LOCK,
+        )
+        estado = ft.Text("", color=ft.Colors.RED_700)
+        primer_uso = not base_datos.hay_usuarios()
+
+        def iniciar(e):
+            estado.value = ""
+            nombre = usuario.value.strip()
+            hash_guardado = base_datos.obtener_hash(nombre)
+            if hash_guardado is None or not seguridad.verificar_password(password.value, hash_guardado):
+                estado.value = "Usuario o contraseña incorrectos."
+                page.update()
+                return
+            sesion["usuario"] = nombre
+            mostrar_aplicacion()
+
+        def crear(e):
+            mostrar_crear_usuario()
+
+        accion_principal = ft.FilledButton(
+            "Iniciar sesión",
+            icon=ft.Icons.LOGIN,
+            on_click=iniciar,
+            style=ft.ButtonStyle(
+                bgcolor=colores["verde"],
+                color=ft.Colors.WHITE,
+                padding=18,
+            ),
+        )
+        if primer_uso:
+            accion_principal = ft.FilledButton(
+                "Crear cuenta administradora",
+                icon=ft.Icons.PERSON_ADD,
+                on_click=lambda e: mostrar_crear_usuario(es_primer_uso=True),
+                style=ft.ButtonStyle(
+                    bgcolor=colores["verde"],
+                    color=ft.Colors.WHITE,
+                    padding=18,
+                ),
+            )
+
+        password.on_submit = iniciar
+        tarjeta = ft.Container(
+            width=430,
+            padding=32,
+            border_radius=20,
+            bgcolor=ft.Colors.WHITE,
+            shadow=ft.BoxShadow(
+                blur_radius=24,
+                color=ft.Colors.with_opacity(0.12, ft.Colors.BLACK),
+            ),
+            content=ft.Column(
+                [
+                    ft.Icon(ft.Icons.ECO, size=52, color=colores["verde"]),
+                    ft.Text("EcoTech Solutions", size=28, weight=ft.FontWeight.BOLD),
+                    ft.Text("Acceso seguro", size=15, color=colores["gris"]),
+                    ft.Container(height=12),
+                    usuario,
+                    password,
+                    estado,
+                    ft.Container(height=8),
+                    accion_principal,
+                    ft.TextButton(
+                        "Crear un usuario",
+                        on_click=crear,
+                        visible=not primer_uso,
+                    ),
+                ],
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                spacing=12,
+            ),
+        )
+        page.clean()
+        page.add(
+            ft.Container(
+                expand=True,
+                bgcolor=colores["verde_claro"],
+                alignment=ft.Alignment.CENTER,
+                content=tarjeta,
+            )
+        )
+        page.update()
+
+    def mostrar_crear_usuario(es_primer_uso=False):
+        nuevo = ft.TextField(label="Usuario", prefix_icon=ft.Icons.PERSON)
+        password = ft.TextField(
+            label="Contraseña",
+            password=True,
+            can_reveal_password=True,
+            prefix_icon=ft.Icons.LOCK,
+        )
+        repetir = ft.TextField(
+            label="Repetir contraseña",
+            password=True,
+            can_reveal_password=True,
+            prefix_icon=ft.Icons.LOCK_OUTLINE,
+        )
+        estado = ft.Text("", color=ft.Colors.RED_700)
+
+        def crear(e):
+            try:
+                nombre = seguridad.validar_usuario(nuevo.value)
+                seguridad.validar_password(password.value)
+                if password.value != repetir.value:
+                    raise ValueError("Las contraseñas no coinciden.")
+                if base_datos.obtener_hash(nombre) is not None:
+                    raise ValueError("Ese usuario ya existe.")
+                base_datos.guardar_usuario(nombre, seguridad.crear_hash(password.value))
+                mensaje("Usuario creado correctamente.")
+                if es_primer_uso:
+                    sesion["usuario"] = nombre
+                    mostrar_aplicacion()
+                else:
+                    mostrar_login()
+            except ValueError as error:
+                estado.value = str(error)
+                page.update()
+
+        tarjeta = ft.Container(
+            width=430,
+            padding=32,
+            border_radius=20,
+            bgcolor=ft.Colors.WHITE,
+            content=ft.Column(
+                [
+                    ft.Icon(ft.Icons.PERSON_ADD, size=52, color=colores["verde"]),
+                    ft.Text("Crear usuario", size=26, weight=ft.FontWeight.BOLD),
+                    nuevo,
+                    password,
+                    repetir,
+                    estado,
+                    ft.FilledButton(
+                        "Crear cuenta",
+                        icon=ft.Icons.CHECK,
+                        on_click=crear,
+                        style=ft.ButtonStyle(bgcolor=colores["verde"], color=ft.Colors.WHITE),
+                    ),
+                    ft.TextButton("Volver", on_click=lambda e: mostrar_login()),
+                ],
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                spacing=12,
+            ),
+        )
+        page.clean()
+        page.add(
+            ft.Container(
+                expand=True,
+                bgcolor=colores["verde_claro"],
+                alignment=ft.Alignment.CENTER,
+                content=tarjeta,
+            )
+        )
+        page.update()
+
+    def tarjeta_resultado(titulo, contenido):
+        return ft.Card(
+            elevation=2,
+            content=ft.Container(
+                padding=20,
+                border_radius=12,
+                bgcolor=ft.Colors.WHITE,
+                content=ft.Column(
+                    [
+                        ft.Text(titulo, size=18, weight=ft.FontWeight.BOLD),
+                        contenido,
+                    ],
+                    spacing=12,
+                ),
+            ),
+        )
+
+    def vista_clima():
+        ciudad = ft.TextField(label="Ciudad del proyecto", value="", prefix_icon=ft.Icons.LOCATION_CITY)
+        resultado = ft.Column([])
+        progreso = ft.ProgressRing(visible=False)
+
+        def consultar(e):
+            resultado.controls.clear()
+            progreso.visible = True
+            page.update()
+            try:
+                ciudad_limpia = seguridad.validar_ciudad(ciudad.value)
+                clima = servicios.obtener_clima(ciudad_limpia)
+                alertas = obtener_alertas(clima)
+                clima["alertas"] = alertas
+                base_datos.guardar_consulta(sesion["usuario"], "clima", clima)
+
+                metricas = ft.Row(
+                    [
+                        ft.Container(ft.Column([ft.Icon(ft.Icons.THERMOSTAT, color=ft.Colors.ORANGE_700),
+                                                ft.Text(str(clima["temperatura"]) + " °C", weight=ft.FontWeight.BOLD),
+                                                ft.Text("Temperatura")]), padding=12),
+                        ft.Container(ft.Column([ft.Icon(ft.Icons.WATER_DROP, color=ft.Colors.BLUE_700),
+                                                ft.Text(str(clima["humedad"]) + " %", weight=ft.FontWeight.BOLD),
+                                                ft.Text("Humedad")]), padding=12),
+                        ft.Container(ft.Column([ft.Icon(ft.Icons.AIR, color=ft.Colors.TEAL_700),
+                                                ft.Text(str(clima["viento"]) + " km/h", weight=ft.FontWeight.BOLD),
+                                                ft.Text("Viento")]), padding=12),
+                        ft.Container(ft.Column([ft.Icon(ft.Icons.WATER, color=ft.Colors.CYAN_700),
+                                                ft.Text(str(clima["lluvia"]) + " mm", weight=ft.FontWeight.BOLD),
+                                                ft.Text("Lluvia")]), padding=12),
+                    ],
+                    wrap=True,
+                    spacing=12,
+                )
+                alertas_ui = [ft.Text("✓ Condiciones favorables para operar.", color=ft.Colors.GREEN_700)]
+                if alertas:
+                    alertas_ui = [
+                        ft.Container(
+                            ft.Text(alerta),
+                            bgcolor=ft.Colors.ORANGE_50,
+                            padding=10,
+                            border_radius=8,
+                        )
+                        for alerta in alertas
+                    ]
+                resultado.controls.append(
+                    tarjeta_resultado(
+                        f'{clima["ciudad"]}, {clima["pais"]} · {clima["hora_local"]}',
+                        ft.Column(
+                            [
+                                ft.Text(clima["estado"], size=16),
+                                metricas,
+                                ft.Text("Alertas", weight=ft.FontWeight.BOLD),
+                                ft.Column(alertas_ui),
+                            ],
+                            spacing=10,
+                        ),
+                    )
+                )
+            except (ValueError, servicios.ErrorServicio, Exception) as error:
+                resultado.controls.append(
+                    tarjeta_resultado("No se pudo obtener el clima",
+                                      ft.Text(str(error), color=ft.Colors.RED_700))
+                )
+            finally:
+                progreso.visible = False
+                page.update()
+
+        ciudad.on_submit = consultar
+        return ft.Column(
+            [
+                ft.Text("Consultar clima", size=24, weight=ft.FontWeight.BOLD),
+                ft.Row([ciudad, ft.FilledButton("Consultar", icon=ft.Icons.SEARCH, on_click=consultar)],
+                       wrap=True),
+                progreso,
+                resultado,
+            ],
+            spacing=16,
+            scroll=ft.ScrollMode.AUTO,
+        )
+
+    def vista_cambio():
+        base = ft.TextField(label="Moneda base", value="USD", prefix_icon=ft.Icons.PAYMENTS)
+        destino = ft.TextField(label="Moneda destino", value="EUR", prefix_icon=ft.Icons.CURRENCY_EXCHANGE)
+        resultado = ft.Column([])
+
+        def consultar(e):
+            resultado.controls.clear()
+            try:
+                moneda_base = seguridad.validar_moneda(base.value)
+                moneda_destino = seguridad.validar_moneda(destino.value)
+                tasa = servicios.obtener_tipo_cambio(moneda_base, moneda_destino)
+                base_datos.guardar_consulta(
+                    sesion["usuario"],
+                    "tipo_cambio",
+                    {"base": moneda_base, "destino": moneda_destino, "tasa": tasa},
+                )
+                resultado.controls.append(
+                    tarjeta_resultado(
+                        "Tipo de cambio",
+                        ft.Text(f"1 {moneda_base} = {tasa} {moneda_destino}", size=22,
+                                weight=ft.FontWeight.BOLD, color=colores["verde"]),
+                    )
+                )
+            except (ValueError, servicios.ErrorServicio, Exception) as error:
+                resultado.controls.append(
+                    tarjeta_resultado("No se pudo consultar", ft.Text(str(error), color=ft.Colors.RED_700))
+                )
+            page.update()
+
+        base.on_submit = consultar
+        destino.on_submit = consultar
+        return ft.Column(
+            [
+                ft.Text("Tipo de cambio", size=24, weight=ft.FontWeight.BOLD),
+                ft.Row([base, destino, ft.FilledButton("Consultar", icon=ft.Icons.SEARCH, on_click=consultar)],
+                       wrap=True),
+                resultado,
+            ],
+            spacing=16,
+            scroll=ft.ScrollMode.AUTO,
+        )
+
+    def vista_pago():
+        monto = ft.TextField(label="Monto", value="100", prefix_icon=ft.Icons.ATTACH_MONEY)
+        origen = ft.TextField(label="Moneda del monto", value="EUR", prefix_icon=ft.Icons.PAYMENTS)
+        destino = ft.TextField(label="Moneda de pago", value="USD", prefix_icon=ft.Icons.PAYMENTS)
+        resultado = ft.Column([])
+
+        def calcular(e):
+            resultado.controls.clear()
+            try:
+                valor = seguridad.validar_monto(monto.value)
+                moneda_origen = seguridad.validar_moneda(origen.value)
+                moneda_destino = seguridad.validar_moneda(destino.value)
+                tasa = servicios.obtener_tipo_cambio(moneda_origen, moneda_destino)
+                total = round(valor * tasa, 2)
+                base_datos.guardar_consulta(
+                    sesion["usuario"],
+                    "pago",
+                    {"monto": valor, "origen": moneda_origen, "destino": moneda_destino,
+                     "tasa": tasa, "total": total},
+                )
+                resultado.controls.append(
+                    tarjeta_resultado(
+                        "Pago internacional",
+                        ft.Column([
+                            ft.Text(f"{valor} {moneda_origen} × {tasa}", size=16),
+                            ft.Text(f"Total: {total} {moneda_destino}", size=22,
+                                    weight=ft.FontWeight.BOLD, color=colores["verde"]),
+                        ]),
+                    )
+                )
+            except (ValueError, servicios.ErrorServicio, Exception) as error:
+                resultado.controls.append(
+                    tarjeta_resultado("No se pudo calcular", ft.Text(str(error), color=ft.Colors.RED_700))
+                )
+            page.update()
+
+        return ft.Column(
+            [
+                ft.Text("Calcular pago internacional", size=24, weight=ft.FontWeight.BOLD),
+                ft.Row([monto, origen, destino,
+                        ft.FilledButton("Calcular", icon=ft.Icons.CALCULATE, on_click=calcular)],
+                       wrap=True),
+                resultado,
+            ],
+            spacing=16,
+            scroll=ft.ScrollMode.AUTO,
+        )
+
+    def vista_historial():
+        contenido = ft.Column([], spacing=8)
+
+        def cargar(e=None):
+            contenido.controls.clear()
+            consultas = base_datos.ultimas_consultas(sesion["usuario"])
+            if not consultas:
+                contenido.controls.append(ft.Text("Aún no hay consultas guardadas.",
+                                                  color=colores["gris"]))
+            for fecha, tipo, detalle in consultas:
+                etiqueta = {
+                    "clima": "Clima",
+                    "tipo_cambio": "Tipo de cambio",
+                    "pago": "Pago",
+                }.get(tipo, tipo)
+                contenido.controls.append(
+                    ft.Container(
+                        ft.Column([
+                            ft.Row([
+                                ft.Icon(ft.Icons.HISTORY, size=20, color=colores["verde"]),
+                                ft.Text(etiqueta, weight=ft.FontWeight.BOLD),
+                            ]),
+                            ft.Text(detalle, selectable=True),
+                            ft.Text(fecha, size=12, color=colores["gris"]),
+                        ]),
+                        padding=14,
+                        border_radius=10,
+                        bgcolor=ft.Colors.WHITE,
+                    )
+                )
+            page.update()
+
+        cargar()
+        return ft.Column(
+            [
+                ft.Row([
+                    ft.Text("Historial de consultas", size=24, weight=ft.FontWeight.BOLD),
+                    ft.IconButton(ft.Icons.REFRESH, tooltip="Actualizar", on_click=cargar),
+                ]),
+                contenido,
+            ],
+            spacing=16,
+            scroll=ft.ScrollMode.AUTO,
+        )
+
+    def mostrar_aplicacion():
+        contenido = ft.Container(expand=True, padding=24, bgcolor=colores["fondo"])
+
+        vistas = {
+            "clima": vista_clima,
+            "cambio": vista_cambio,
+            "pago": vista_pago,
+            "historial": vista_historial,
+        }
+
+        def cambiar_vista(e):
+            indice = e.control.selected_index
+            claves = ["clima", "cambio", "pago", "historial"]
+            contenido.content = vistas[claves[indice]]()
+            page.update()
+
+        def cerrar_sesion(e):
+            sesion["usuario"] = None
+            mostrar_login()
+
+        rail = ft.NavigationRail(
+            selected_index=0,
+            label_type=ft.NavigationRailLabelType.ALL,
+            bgcolor=ft.Colors.WHITE,
+            leading=ft.Container(
+                padding=12,
+                content=ft.Column([
+                    ft.Icon(ft.Icons.ECO, color=colores["verde"], size=36),
+                    ft.Text(sesion["usuario"], size=12, weight=ft.FontWeight.BOLD),
+                ], horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+            ),
+            destinations=[
+                ft.NavigationRailDestination(icon=ft.Icons.WB_SUNNY_OUTLINED,
+                                             selected_icon=ft.Icons.WB_SUNNY,
+                                             label="Clima"),
+                ft.NavigationRailDestination(icon=ft.Icons.CURRENCY_EXCHANGE_OUTLINED,
+                                             selected_icon=ft.Icons.CURRENCY_EXCHANGE,
+                                             label="Cambio"),
+                ft.NavigationRailDestination(icon=ft.Icons.CALCULATE_OUTLINED,
+                                             selected_icon=ft.Icons.CALCULATE,
+                                             label="Pago"),
+                ft.NavigationRailDestination(icon=ft.Icons.HISTORY_OUTLINED,
+                                             selected_icon=ft.Icons.HISTORY,
+                                             label="Historial"),
+            ],
+            trailing=ft.Container(
+                ft.IconButton(ft.Icons.LOGOUT, tooltip="Cerrar sesión", on_click=cerrar_sesion),
+                padding=12,
+            ),
+            on_change=cambiar_vista,
+            expand=True,
+        )
+
+        contenido.content = vista_clima()
+        page.clean()
+        page.add(ft.Row([rail, contenido], expand=True, spacing=0))
+        page.update()
+
+    mostrar_login()
+
+
+def launch_gui():
+    import flet as ft
+    ft.run(main_gui)
+
+
 if __name__ == "__main__":
-    main()
+    if "--console" in sys.argv:
+        main()
+    else:
+        try:
+            launch_gui()
+        except ImportError:
+            print("Flet no está instalado. Ejecute: pip install -r requirements.txt")
