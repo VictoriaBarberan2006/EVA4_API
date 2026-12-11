@@ -1,142 +1,119 @@
-"""CRUD de empleados en Oracle Database (consola).
+"""Gestión de empleados en Oracle Database (consola): CRUD de empleados, departamentos,
+proyectos, registros de tiempo, roles y usuarios.
 
 Para ejecutar:  python gestion_empleados.py   (o la opción 6 de: python main.py --console)
 """
-from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+import getpass
 
 import oracledb
 
 from db import conectar_oracle
-from empleado_repo import (
-    actualizar_empleado,
-    eliminar_empleado,
-    insertar_empleado,
-    listar_empleados,
-    obtener_empleado,
-)
-from models.empleado import Empleado
+from entidades import ENTIDADES, a_texto, validar_empleado  # noqa: F401  (validar_empleado se reexporta)
 
-def pedir_dato(etiqueta, actual=None, convertir=str):
-    if isinstance(actual, (date, datetime)):
-        actual = actual.strftime("%Y-%m-%d")
+VACIAR = "-"  # escribir '-' deja vacío un campo opcional al actualizar
 
-    valor = input(f"{etiqueta} [{actual or ''}]: ").strip()
-    if not valor:
-        if actual is not None:
-            return convertir(actual)
-        raise ValueError(f"El campo {etiqueta} es obligatorio.")
 
+def pedir_valores(entidad, anterior=None, id_valor=""):
+    """Pide por consola cada campo (salvo el ID). Enter mantiene el valor actual."""
+    actuales = entidad["formulario"](anterior) if anterior is not None else {}
+    valores = {"id": a_texto(id_valor)}
+    for clave, etiqueta, tipo in entidad["campos"][1:]:
+        actual = a_texto(actuales.get(clave))
+        if tipo == "password":
+            pista = " (Enter para mantener)" if anterior is not None else ""
+            valores[clave] = getpass.getpass(f"{etiqueta}{pista}: ")
+            continue
+        if tipo == "si_no":
+            actual = actual or "s"
+            etiqueta += " (s/n)"
+        if tipo == "opcional" and anterior is not None:
+            etiqueta += f" ('{VACIAR}' para vaciar)"
+        valor = input(f"{etiqueta} [{actual}]: ").strip()
+        if valor == VACIAR and tipo == "opcional":
+            valor = ""
+        elif valor == "":
+            valor = actual
+        valores[clave] = valor
+    return valores
+
+
+def pedir_id(entidad, accion):
+    texto = input(f"ID del {entidad['singular']} a {accion}: ").strip()
     try:
-        return convertir(valor)
-    except (ValueError, InvalidOperation) as error:
-        raise ValueError(f"Valor inválido para {etiqueta}.") from error
-
-
-def pedir_empleado(id_empleado, anterior=None):
-    datos = anterior.mostrar_datos() if anterior else {}
-    nombre = pedir_dato("Nombre", datos.get("nombre"))
-    direccion = pedir_dato("Dirección", datos.get("direccion"))
-    telefono = pedir_dato("Teléfono", datos.get("telefono"))
-    email = pedir_dato("Email", datos.get("email"))
-    fecha = pedir_dato(
-        "Fecha de ingreso (AAAA-MM-DD)",
-        datos.get("fecha_ingreso"),
-        date.fromisoformat,
-    )
-    salario = pedir_dato("Salario", datos.get("salario"), Decimal)
-
-    return Empleado(
-        nombre, direccion, telefono, email, id_empleado, fecha.isoformat(), salario
-    )
-
-
-def validar_empleado(id_empleado, nombre, direccion, telefono, email, fecha_ingreso, salario):
-    """Construye un Empleado a partir de texto (formulario Flet). Lanza ValueError si algo falla."""
-    try:
-        id_empleado = int(str(id_empleado).strip())
+        return int(texto)
     except ValueError:
-        raise ValueError("El ID del empleado debe ser un número entero.") from None
-    if id_empleado <= 0:
-        raise ValueError("El ID del empleado debe ser positivo.")
-
-    textos = {"Nombre": nombre, "Dirección": direccion, "Teléfono": telefono, "Email": email}
-    for etiqueta, valor in textos.items():
-        if not str(valor or "").strip():
-            raise ValueError(f"El campo {etiqueta} es obligatorio.")
-    if "@" not in email:
-        raise ValueError("Email inválido.")
-
-    try:
-        fecha = date.fromisoformat(str(fecha_ingreso).strip())
-    except ValueError:
-        raise ValueError("Fecha de ingreso inválida: use el formato AAAA-MM-DD.") from None
-    try:
-        salario = Decimal(str(salario).strip().replace(",", "."))
-    except InvalidOperation:
-        raise ValueError("Salario inválido: ingrese un número.") from None
-    if not salario.is_finite() or salario < 0:
-        raise ValueError("El salario debe ser un número positivo.")
-
-    return Empleado(
-        nombre.strip(), direccion.strip(), telefono.strip(), email.strip(),
-        id_empleado, fecha.isoformat(), salario,
-    )
+        raise ValueError("El ID debe ser un número entero.") from None
 
 
-def mostrar_empleados(empleados):
-    if not empleados:
-        print("No hay empleados registrados.")
-        return
-
-    for empleado in empleados:
-        datos = empleado.mostrar_datos()
-        print(
-            f"ID: {datos['id_empleado']} | {datos['nombre']} | {datos['email']} | "
-            f"Ingreso: {datos['fecha_ingreso']} | Salario: {datos['salario']}"
-        )
+def mostrar(entidad, objetos):
+    if not objetos:
+        print(f"No hay {entidad['titulo'].lower()} registrados.")
+    for objeto in objetos:
+        titulo, detalle = entidad["resumen"](objeto)
+        print(f"- {titulo}\n    {detalle}")
 
 
-def ejecutar_menu(connection):
+def menu_entidad(connection, entidad):
+    singular = entidad["singular"]
     while True:
-        print("\n--- CRUD de empleados ---")
-        print("1. Crear empleado\n2. Listar empleados\n3. Actualizar empleado")
-        print("4. Eliminar empleado\n5. Salir")
+        print(f"\n--- {entidad['titulo']} ---")
+        print(f"1. Crear {singular}\n2. Listar\n3. Actualizar {singular}")
+        print(f"4. Eliminar {singular}\n0. Volver")
         opcion = input("Opción: ").strip()
 
         try:
             if opcion == "1":
-                id_empleado = int(input("ID del empleado: "))
-                insertar_empleado(connection, pedir_empleado(id_empleado))
-                print("Empleado guardado en la base de datos.")
+                id_valor = "" if entidad.get("id_automatico") else input(f"ID del {singular}: ")
+                objeto = entidad["construir"](connection, pedir_valores(entidad, id_valor=id_valor), None)
+                entidad["insertar"](connection, objeto)
+                print(f"{singular.capitalize()} guardado en la base de datos.")
             elif opcion == "2":
-                mostrar_empleados(listar_empleados(connection))
+                mostrar(entidad, entidad["listar"](connection))
             elif opcion == "3":
-                id_empleado = int(input("ID del empleado a actualizar: "))
-                anterior = obtener_empleado(connection, id_empleado)
+                id_objeto = pedir_id(entidad, "actualizar")
+                anterior = entidad["obtener"](connection, id_objeto)
                 if anterior is None:
-                    print("No existe un empleado con ese ID.")
+                    print(f"No existe un {singular} con ese ID.")
                     continue
-                actualizar_empleado(connection, pedir_empleado(id_empleado, anterior))
-                print("Empleado actualizado.")
+                valores = pedir_valores(entidad, anterior, id_objeto)
+                objeto = entidad["construir"](connection, valores, anterior)
+                entidad["actualizar"](connection, objeto)
+                print(f"{singular.capitalize()} actualizado.")
             elif opcion == "4":
-                id_empleado = int(input("ID del empleado a eliminar: "))
-                confirmado = input("¿Confirmas la eliminación? (s/N): ").lower()
-                if confirmado != "s":
+                id_objeto = pedir_id(entidad, "eliminar")
+                if input("¿Confirmas la eliminación? (s/N): ").strip().lower() != "s":
                     print("Eliminación cancelada.")
-                elif eliminar_empleado(connection, id_empleado):
-                    print("Empleado eliminado.")
+                elif entidad["eliminar"](connection, id_objeto):
+                    print(f"{singular.capitalize()} eliminado.")
                 else:
-                    print("No existe un empleado con ese ID.")
-            elif opcion == "5":
-                print("Hasta luego.")
+                    print(f"No existe un {singular} con ese ID.")
+            elif opcion == "0":
                 return
             else:
                 print("Opción no válida.")
         except ValueError as error:
             print(error)
-        except oracledb.DatabaseError as error:
-            print(f"Error al guardar o consultar en Oracle: {error}")
+        except oracledb.IntegrityError:
+            print("Operación rechazada por Oracle: el ID ya existe o hay datos relacionados.")
+        except oracledb.DatabaseError:
+            print("Error al guardar o consultar en Oracle. Revise la conexión y los datos.")
+
+
+def ejecutar_menu(connection):
+    claves = list(ENTIDADES)
+    while True:
+        print("\n=== Gestión de empleados (Oracle) ===")
+        for numero, clave in enumerate(claves, start=1):
+            print(f"{numero}. {ENTIDADES[clave]['titulo']}")
+        print("0. Salir")
+        opcion = input("Opción: ").strip()
+        if opcion == "0":
+            print("Hasta luego.")
+            return
+        if opcion.isdigit() and 1 <= int(opcion) <= len(claves):
+            menu_entidad(connection, ENTIDADES[claves[int(opcion) - 1]])
+        else:
+            print("Opción no válida.")
 
 
 def main():
@@ -147,8 +124,8 @@ def main():
         ejecutar_menu(connection)
     except ValueError as error:
         print(error)
-    except oracledb.DatabaseError as error:
-        print(f"Error al trabajar con Oracle: {error}")
+    except oracledb.DatabaseError:
+        print("No se pudo conectar a Oracle. Revise ORACLE_USER, ORACLE_PASSWORD y ORACLE_DSN en .env")
     finally:
         if connection is not None:
             connection.close()
@@ -156,4 +133,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

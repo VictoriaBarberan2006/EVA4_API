@@ -27,9 +27,11 @@ python main.py --console
 
 ## Gestión de empleados (Oracle)
 
-Se incorporó el CRUD de empleados con Oracle Database. Configure en `.env` las variables
+CRUD completo (crear, listar, actualizar y eliminar) con Oracle Database para **empleados,
+departamentos, proyectos, registros de tiempo, roles y usuarios**. Configure en `.env` las variables
 `ORACLE_USER`, `ORACLE_PASSWORD` y `ORACLE_DSN` (ver `.env.example`). Se usa desde la sección
-**Empleados** de la interfaz Flet, desde la opción 6 de `python main.py --console`, o directamente:
+**Gestión** de la interfaz Flet (una pestaña por entidad), desde la opción 6 de
+`python main.py --console`, o directamente:
 
 ```powershell
 python gestion_empleados.py
@@ -42,6 +44,17 @@ Las que ya existen se omiten:
 ```powershell
 python db.py --crear-tablas
 ```
+
+Notas de uso:
+
+- Los empleados de un departamento o proyecto y los roles de un usuario se indican por ID,
+  separados por coma (ej.: `1, 2`). Se verifica que existan antes de guardar.
+- El ID de los registros de tiempo lo genera Oracle al crearlos.
+- Las contraseñas de los usuarios se guardan como hash PBKDF2 con sal (igual que el inicio de
+  sesión). Al actualizar un usuario, dejar la contraseña vacía mantiene la anterior.
+- Al eliminar un empleado se eliminan también sus registros de tiempo y asignaciones; sus
+  usuarios quedan sin empleado asociado.
+- `Administrador` y `Persona` no tienen tabla propia: se guardan como empleados.
 
 Claves gratuitas: <https://www.weatherapi.com/> y <https://freecurrencyapi.com/>.
 
@@ -56,7 +69,9 @@ hash PBKDF2 con sal). Después, cada ejecución exige iniciar sesión.
 | `servicios.py` | Consulta WeatherAPI y FreeCurrencyAPI con `requests` y controla los errores |
 | `seguridad.py` | Hash de contraseñas y validación de lo que escribe el usuario |
 | `base_datos.py` | SQLite: usuarios e historial de consultas |
-| `gestion_empleados.py` | CRUD de empleados en Oracle (menú de consola y validación del formulario) |
+| `gestion_empleados.py` | Menú de consola con el CRUD de todas las entidades Oracle |
+| `entidades.py` | Campos, validaciones y operaciones de cada entidad (lo usan la consola y Flet) |
+| `vistas_gestion.py` | Sección Gestión de la interfaz Flet (una pestaña con CRUD por entidad) |
 | `db.py` | Conexión a Oracle Database (lee `ORACLE_*` desde `.env`) y creación de tablas |
 | `sql/esquema_oracle.sql` | Tablas Oracle de la gestión de empleados |
 | `*_repo.py` | Repositorios Oracle: empleados, administradores, departamentos, proyectos, registros de tiempo, roles y usuarios |

@@ -1,3 +1,6 @@
+import seguridad
+
+
 class Usuario:
     def __init__(
         self,
@@ -18,14 +21,15 @@ class Usuario:
         self.__roles = []
 
     def autenticar(self, contrasena):
-        if self.__contrasena == contrasena:
+        # self.__contrasena guarda el hash PBKDF2 (seguridad.crear_hash), nunca el texto plano
+        if seguridad.verificar_password(contrasena, self.__contrasena):
             self.__intentos_fallidos = 0
             return True
         self.__intentos_fallidos += 1
         return False
 
     def cambiar_contrasena(self, nueva_contrasena):
-        self.__contrasena = nueva_contrasena
+        self.__contrasena = seguridad.crear_hash(seguridad.validar_password(nueva_contrasena))
 
     def agregar_rol(self, rol):
         if rol not in self.__roles:
