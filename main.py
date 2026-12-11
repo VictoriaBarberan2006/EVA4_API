@@ -165,6 +165,7 @@ def mostrar_menu(usuario):
     print("3. Calcular pago internacional")
     print("4. Ver historial de consultas")
     print("5. Crear otro usuario")
+    print("6. Gestionar empleados (Oracle)")
     print("0. Salir")
 
 
@@ -191,6 +192,9 @@ def main():
                     ver_historial(usuario)
                 elif opcion == "5":
                     crear_cuenta()
+                elif opcion == "6":
+                    import gestion_empleados  # se importa aquí: solo esta opción necesita Oracle
+                    gestion_empleados.main()
                 else:
                     print("  [X] Opción inválida.")
             except servicios.ErrorServicio as error:
@@ -669,6 +673,160 @@ def main_gui(page):
             scroll=ft.ScrollMode.AUTO,
         )
 
+    def vista_empleados():
+        """CRUD de empleados en Oracle (código incorporado desde la carpeta 'prueba')."""
+        campos = {
+            "id": ft.TextField(label="ID", width=110, prefix_icon=ft.Icons.BADGE),
+            "nombre": ft.TextField(label="Nombre", width=240),
+            "direccion": ft.TextField(label="Dirección", width=240),
+            "telefono": ft.TextField(label="Teléfono", width=180),
+            "email": ft.TextField(label="Email", width=240),
+            "fecha": ft.TextField(label="Fecha ingreso (AAAA-MM-DD)", width=230),
+            "salario": ft.TextField(label="Salario", width=160),
+        }
+        lista = ft.Column([], spacing=8)
+
+        def con_oracle(operacion):
+            """Abre la conexión, ejecuta la operación y la cierra. Devuelve el resultado o None si falló."""
+            try:
+                import oracledb
+                import gestion_empleados
+            except ImportError:
+                mensaje("Falta instalar oracledb. Ejecute: pip install -r requirements.txt", False)
+                return None
+            connection = None
+            try:
+                connection = gestion_empleados.conectar_oracle()
+                return operacion(gestion_empleados, connection)
+            except ValueError as error:
+                mensaje(str(error), False)
+            except oracledb.Error:
+                mensaje("No se pudo completar la operación en Oracle. Revise la conexión y los datos.", False)
+            except Exception:
+                mensaje(mensaje_operacion(), False)
+            finally:
+                if connection is not None:
+                    connection.close()
+            return None
+
+        def leer_formulario(ge):
+            return ge.validar_empleado(*(campos[c].value or "" for c in
+                                         ("id", "nombre", "direccion", "telefono", "email", "fecha", "salario")))
+
+        def llenar_formulario(empleado):
+            datos = empleado.mostrar_datos()
+            campos["id"].value = str(datos["id_empleado"])
+            campos["nombre"].value = datos["nombre"]
+            campos["direccion"].value = datos["direccion"]
+            campos["telefono"].value = datos["telefono"]
+            campos["email"].value = datos["email"]
+            campos["fecha"].value = str(datos["fecha_ingreso"])
+            campos["salario"].value = str(datos["salario"])
+            page.update()
+
+        def limpiar(e=None):
+            for campo in campos.values():
+                campo.value = ""
+            page.update()
+
+        def cargar(e=None):
+            empleados = con_oracle(lambda ge, con: ge.listar_empleados(con))
+            lista.controls.clear()
+            if empleados is not None and not empleados:
+                lista.controls.append(ft.Text("No hay empleados registrados.", color=colores["gris"]))
+            for empleado in empleados or []:
+                datos = empleado.mostrar_datos()
+                lista.controls.append(
+                    ft.Container(
+                        ft.Row([
+                            ft.Icon(ft.Icons.PERSON, color=colores["verde"]),
+                            ft.Column([
+                                ft.Text(f'{datos["id_empleado"]} · {datos["nombre"]}', weight=ft.FontWeight.BOLD),
+                                ft.Text(f'{datos["email"]} · Ingreso: {datos["fecha_ingreso"]} · '
+                                        f'Salario: {datos["salario"]}', size=12, color=colores["gris"]),
+                            ], spacing=2, expand=True),
+                            ft.IconButton(ft.Icons.EDIT, tooltip="Editar",
+                                          on_click=lambda e, emp=empleado: llenar_formulario(emp)),
+                        ]),
+                        padding=12,
+                        border_radius=10,
+                        bgcolor=ft.Colors.WHITE,
+                    )
+                )
+            page.update()
+
+        def crear(e):
+            def operacion(ge, con):
+                ge.insertar_empleado(con, leer_formulario(ge))
+                return True
+            if con_oracle(operacion):
+                mensaje("Empleado guardado en la base de datos.")
+                limpiar()
+                cargar()
+
+        def actualizar(e):
+            def operacion(ge, con):
+                return ge.actualizar_empleado(con, leer_formulario(ge))
+            resultado = con_oracle(operacion)
+            if resultado:
+                mensaje("Empleado actualizado.")
+                cargar()
+            elif resultado is False:
+                mensaje("No existe un empleado con ese ID.", False)
+
+        def eliminar_confirmado(id_empleado):
+            page.pop_dialog()
+            resultado = con_oracle(lambda ge, con: ge.eliminar_empleado(con, id_empleado))
+            if resultado:
+                mensaje("Empleado eliminado.")
+                limpiar()
+                cargar()
+            elif resultado is False:
+                mensaje("No existe un empleado con ese ID.", False)
+
+        def eliminar(e):
+            try:
+                id_empleado = int((campos["id"].value or "").strip())
+            except ValueError:
+                mensaje("Ingrese el ID numérico del empleado a eliminar.", False)
+                return
+            page.show_dialog(ft.AlertDialog(
+                modal=True,
+                title=ft.Text("Eliminar empleado"),
+                content=ft.Text(f"¿Confirma la eliminación del empleado {id_empleado}?"),
+                actions=[
+                    ft.TextButton("Cancelar", on_click=lambda e: page.pop_dialog()),
+                    ft.FilledButton("Eliminar", on_click=lambda e: eliminar_confirmado(id_empleado),
+                                    style=ft.ButtonStyle(bgcolor=ft.Colors.RED_700, color=ft.Colors.WHITE)),
+                ],
+            ))
+
+        return ft.Column(
+            [
+                ft.Row([
+                    ft.Text("Empleados (Oracle)", size=24, weight=ft.FontWeight.BOLD),
+                    ft.IconButton(ft.Icons.REFRESH, tooltip="Listar empleados", on_click=cargar),
+                ]),
+                tarjeta_resultado(
+                    "Datos del empleado",
+                    ft.Column([
+                        ft.Row(list(campos.values()), wrap=True),
+                        ft.Row([
+                            ft.FilledButton("Crear", icon=ft.Icons.PERSON_ADD, on_click=crear,
+                                            style=ft.ButtonStyle(bgcolor=colores["verde"], color=ft.Colors.WHITE)),
+                            ft.FilledButton("Actualizar", icon=ft.Icons.SAVE, on_click=actualizar),
+                            ft.OutlinedButton("Eliminar", icon=ft.Icons.DELETE, on_click=eliminar),
+                            ft.TextButton("Limpiar", on_click=limpiar),
+                        ], wrap=True),
+                    ]),
+                ),
+                ft.Text("Empleados registrados", weight=ft.FontWeight.BOLD),
+                lista,
+            ],
+            spacing=16,
+            scroll=ft.ScrollMode.AUTO,
+        )
+
     def mostrar_aplicacion():
         contenido = ft.Container(expand=True, padding=24, bgcolor=colores["fondo"])
 
@@ -677,11 +835,12 @@ def main_gui(page):
             "cambio": vista_cambio,
             "pago": vista_pago,
             "historial": vista_historial,
+            "empleados": vista_empleados,
         }
 
         def cambiar_vista(e):
             indice = e.control.selected_index
-            claves = ["clima", "cambio", "pago", "historial"]
+            claves = ["clima", "cambio", "pago", "historial", "empleados"]
             contenido.content = vistas[claves[indice]]()
             page.update()
 
@@ -713,6 +872,9 @@ def main_gui(page):
                 ft.NavigationRailDestination(icon=ft.Icons.HISTORY_OUTLINED,
                                              selected_icon=ft.Icons.HISTORY,
                                              label="Historial"),
+                ft.NavigationRailDestination(icon=ft.Icons.GROUPS_OUTLINED,
+                                             selected_icon=ft.Icons.GROUPS,
+                                             label="Empleados"),
             ],
             trailing=ft.Container(
                 ft.IconButton(ft.Icons.LOGOUT, tooltip="Cerrar sesión", on_click=cerrar_sesion),

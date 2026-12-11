@@ -25,6 +25,24 @@ python main.py --console
 > **Limitación de FreeCurrencyAPI (plan gratuito):** solo admite 33 monedas (USD, EUR, GBP, BRL, MXN,
 > JPY, etc.). **CLP no está soportada**; el programa lo informa con un mensaje claro.
 
+## Gestión de empleados (Oracle)
+
+Se incorporó el CRUD de empleados con Oracle Database. Configure en `.env` las variables
+`ORACLE_USER`, `ORACLE_PASSWORD` y `ORACLE_DSN` (ver `.env.example`). Se usa desde la sección
+**Empleados** de la interfaz Flet, desde la opción 6 de `python main.py --console`, o directamente:
+
+```powershell
+python gestion_empleados.py
+```
+
+Antes del primer uso cree las tablas (`EMPLEADOS`, `DEPARTAMENTOS`, `PROYECTOS`, `REGISTROS_TIEMPO`,
+`ROLES`, `USUARIOS` y sus tablas intermedias) definidas en `sql/esquema_oracle.sql`.
+Las que ya existen se omiten:
+
+```powershell
+python db.py --crear-tablas
+```
+
 Claves gratuitas: <https://www.weatherapi.com/> y <https://freecurrencyapi.com/>.
 
 Primer uso: el programa pide crear la cuenta del administrador (la contraseña se guarda solo como
@@ -38,7 +56,12 @@ hash PBKDF2 con sal). Después, cada ejecución exige iniciar sesión.
 | `servicios.py` | Consulta WeatherAPI y FreeCurrencyAPI con `requests` y controla los errores |
 | `seguridad.py` | Hash de contraseñas y validación de lo que escribe el usuario |
 | `base_datos.py` | SQLite: usuarios e historial de consultas |
-| `tests/` | Pruebas unitarias (no usan Internet) |
+| `gestion_empleados.py` | CRUD de empleados en Oracle (menú de consola y validación del formulario) |
+| `db.py` | Conexión a Oracle Database (lee `ORACLE_*` desde `.env`) y creación de tablas |
+| `sql/esquema_oracle.sql` | Tablas Oracle de la gestión de empleados |
+| `*_repo.py` | Repositorios Oracle: empleados, administradores, departamentos, proyectos, registros de tiempo, roles y usuarios |
+| `models/` | Clases del dominio: Persona, Empleado, Administrador, Departamento, Proyecto, RegistroTiempo, Rol, Usuario |
+| `tests/` | Pruebas unitarias (no usan Internet ni Oracle) |
 | `DOCUMENTACION_IA.md` | Paso 4: revisión crítica del código asistido por IA |
 | `INFORME_TECNICO.md` | Consolidación técnica, trazabilidad y modelos |
 | `evidencias_ia/` | Prompts, respuestas y decisiones técnicas de IA |

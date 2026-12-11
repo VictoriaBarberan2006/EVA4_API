@@ -1,0 +1,1 @@
+"""Persona se persiste como parte de Empleado mediante empleado_repo."""
